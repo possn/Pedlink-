@@ -335,24 +335,27 @@ function ecraAuth(modo = 'entrar', aviso = '') {
   const f = $('#authform');
 
   if (modo === 'entrar') {
-    f.innerHTML = `<form id="fl">
-      <div class="field"><label for="em">Email institucional</label><input id="em" type="email" autocomplete="username" required></div>
-      <div class="field"><label for="pw">Palavra-passe</label><input id="pw" type="password" autocomplete="current-password" required></div>
+    f.innerHTML = `<form id="fl" method="post" action="#">
+      <div class="field"><label for="em">Email institucional</label><input id="em" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required value="${esc(lerLocal('pedlink-email'))}"></div>
+      <div class="field"><label for="pw">Palavra-passe</label><input id="pw" name="password" type="password" autocomplete="current-password" required></div>
       <button class="btn" style="width:100%">Entrar</button></form>`;
     $('#fl').onsubmit = async (e) => {
       e.preventDefault();
       const btn = e.submitter; btn.disabled = true;
-      const { error } = await sb.auth.signInWithPassword({ email: $('#em').value.trim(), password: $('#pw').value });
+      const email = $('#em').value.trim(), password = $('#pw').value;
+      const { error } = await sb.auth.signInWithPassword({ email, password });
       btn.disabled = false;
-      if (error) toast(erroMsg(error), true);
+      if (error) return toast(erroMsg(error), true);
+      guardarLocal('pedlink-email', email);
+      guardarCredencial(email, password);
     };
   }
 
   if (modo === 'registar') {
-    f.innerHTML = `<form id="fr">
+    f.innerHTML = `<form id="fr" method="post" action="#">
       <div class="field"><label for="rn">Nome profissional</label><input id="rn" required maxlength="120" placeholder="Dr.ª Ana Silva"></div>
-      <div class="field"><label for="re">Email institucional <span class="hint">(@…min-saude.pt)</span></label><input id="re" type="email" required autocomplete="username"></div>
-      <div class="field"><label for="rp">Palavra-passe <span class="hint">(mín. 8 caracteres)</span></label><input id="rp" type="password" minlength="8" required autocomplete="new-password"></div>
+      <div class="field"><label for="re">Email institucional <span class="hint">(@…min-saude.pt)</span></label><input id="re" name="email" type="email" required autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false"></div>
+      <div class="field"><label for="rp">Palavra-passe <span class="hint">(mín. 8 caracteres)</span></label><input id="rp" name="new-password" type="password" minlength="8" required autocomplete="new-password"></div>
       <div class="field"><label>Perfil</label>
         <div class="seg">
           <label><input type="radio" name="papel" value="mgf" checked> Medicina Geral e Familiar</label>
@@ -416,7 +419,7 @@ function ecraAuth(modo = 'entrar', aviso = '') {
 function ecraNovaPassword() {
   app.innerHTML = `<div class="auth"><div class="card"><div class="logo"><img src="icons/logo.svg" alt=""><b>PedLink</b></div>
     <h2>Definir nova palavra-passe</h2>
-    <form id="fn"><div class="field"><label for="np">Nova palavra-passe</label><input id="np" type="password" minlength="8" required autocomplete="new-password"></div>
+    <form id="fn"><div class="field"><label for="np">Nova palavra-passe</label><input id="np" name="new-password" type="password" minlength="8" required autocomplete="new-password"></div>
     <button class="btn">Guardar</button></form></div></div>`;
   $('#fn').onsubmit = async (e) => {
     e.preventDefault();
@@ -446,6 +449,37 @@ function ecraPendente() {
 // ---------------------------------------------------------------------------
 // Estrutura principal (menu lateral)
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Palavra-passe: mostrar/ocultar e gravação no gestor de palavras-passe do dispositivo
+// (Porta-chaves do iPhone / Google). A app nunca guarda a palavra-passe.
+// ---------------------------------------------------------------------------
+function lerLocal(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } }
+function guardarLocal(k, v) { try { localStorage.setItem(k, v); } catch { /* ignore */ } }
+async function guardarCredencial(id, password) {
+  try { if (window.PasswordCredential) await navigator.credentials.store(new PasswordCredential({ id, password, name: id })); } catch { /* ignore */ }
+}
+const OLHO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const OLHO_X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A9.9 9.9 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7c1.7 0 3.2-.5 4.5-1.2M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+function ligarOlhos(root = document) {
+  root.querySelectorAll?.('input[type="password"]:not([data-olho])').forEach(inp => {
+    inp.dataset.olho = '1';
+    const w = document.createElement('div'); w.className = 'pwwrap';
+    inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'olho'; b.innerHTML = OLHO; b.setAttribute('aria-label', 'Mostrar palavra-passe');
+    b.onclick = () => {
+      const ver = inp.type === 'password';
+      inp.type = ver ? 'text' : 'password';
+      b.innerHTML = ver ? OLHO_X : OLHO; b.setAttribute('aria-label', ver ? 'Ocultar palavra-passe' : 'Mostrar palavra-passe');
+      inp.focus({ preventScroll: true });
+    };
+    w.appendChild(b);
+    // antes de submeter volta a ocultar, para o gestor de palavras-passe reconhecer o campo
+    inp.form?.addEventListener('submit', () => { inp.type = 'password'; b.innerHTML = OLHO; }, true);
+  });
+}
+new MutationObserver(() => ligarOlhos()).observe(document.body, { childList: true, subtree: true });
+
 async function sair(msg) {
   try { await desativarPush(); } catch { /* ignore */ }
   try { await sb.auth.signOut({ scope: 'local' }); } catch { /* ignore */ }
@@ -473,7 +507,7 @@ function shell() {
         <a href="#/perfil" data-r="perfil">${icon('perfil')} O meu perfil</a>
         <a href="#" id="sairNav">${icon('sair')} Sair</a>
       </nav>
-      <div class="who"><b>${esc(p.nome)}</b><br><span class="muted">${isPed() ? 'Pediatria' + (p.servico ? ' · ' + esc(p.servico) : '') : esc(unidadeTxt(p.unidades))}${p.is_admin ? ' · admin' : ''}</span><div class="muted" style="font-size:.72rem;margin-top:4px">versão 23</div></div>
+      <div class="who"><b>${esc(p.nome)}</b><br><span class="muted">${isPed() ? 'Pediatria' + (p.servico ? ' · ' + esc(p.servico) : '') : esc(unidadeTxt(p.unidades))}${p.is_admin ? ' · admin' : ''}</span><div class="muted" style="font-size:.72rem;margin-top:4px">versão 24</div></div>
     </aside>
     <div>
       <header class="topbar"><button class="iconbtn" id="menuBtn" aria-label="Abrir menu">${icon('menu')}</button>
@@ -1003,7 +1037,7 @@ async function vistaPerfil(v) {
       <button class="btn">Guardar</button>
     </form>
     <form class="card" id="fpw"><h2>Alterar palavra-passe</h2>
-      <div class="field"><label for="pwN">Nova palavra-passe</label><input id="pwN" type="password" minlength="8" required autocomplete="new-password"></div>
+      <div class="field"><label for="pwN">Nova palavra-passe</label><input id="pwN" name="new-password" type="password" minlength="8" required autocomplete="new-password"></div>
       <button class="btn secondary">Alterar</button></form>
     <section class="card" id="pushCard"></section>
     <section class="card"><h2>Sessão</h2><p class="muted small">Termine a sessão para outra pessoa poder usar este dispositivo.</p>
