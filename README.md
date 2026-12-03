@@ -23,6 +23,7 @@ Estados do caso: Novo → Em análise → Discussão com subespecialidade → Re
 - Buckets de Storage privados; acesso por URLs assinadas de curta duração.
 - Registo só com email `@…min-saude.pt` (exceções geridas pelo admin).
 - O service worker não guarda dados clínicos em cache.
+- Casos fechados são eliminados automaticamente 15 dias após o fecho (Edge Function `limpeza`, pg_cron diário), com imagens; fica só um registo estatístico anónimo em `estatisticas_casos`.
 
 ## Instalação
 1. Criar projeto Supabase (região *Central EU – Frankfurt*).

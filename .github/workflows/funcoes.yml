@@ -1,4 +1,4 @@
-name: Função de notificações (push)
+name: Funções (notificações push e limpeza)
 
 # Publica a Edge Function "push" no Supabase e configura as chaves.
 # Requer os segredos do repositório SUPABASE_ACCESS_TOKEN (token pessoal da conta Supabase do projeto)
@@ -62,5 +62,7 @@ jobs:
             supabase secrets set --yes --project-ref "$PROJ" PUSH_SEGREDO="$SEG" > /dev/null
             echo "Chaves VAPID já existem"
           fi
-      - name: Publicar função
-        run: supabase functions deploy push --yes --project-ref "$PROJ" --no-verify-jwt --use-api
+      - name: Publicar funções
+        run: |
+          supabase functions deploy push --yes --project-ref "$PROJ" --no-verify-jwt --use-api
+          supabase functions deploy limpeza --yes --project-ref "$PROJ" --no-verify-jwt --use-api

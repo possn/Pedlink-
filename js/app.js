@@ -507,7 +507,7 @@ function shell() {
         <a href="#/perfil" data-r="perfil">${icon('perfil')} O meu perfil</a>
         <a href="#" id="sairNav">${icon('sair')} Sair</a>
       </nav>
-      <div class="who"><b>${esc(p.nome)}</b><br><span class="muted">${isPed() ? 'Pediatria' + (p.servico ? ' · ' + esc(p.servico) : '') : esc(unidadeTxt(p.unidades))}${p.is_admin ? ' · admin' : ''}</span><div class="muted" style="font-size:.72rem;margin-top:4px">versão 24</div></div>
+      <div class="who"><b>${esc(p.nome)}</b><br><span class="muted">${isPed() ? 'Pediatria' + (p.servico ? ' · ' + esc(p.servico) : '') : esc(unidadeTxt(p.unidades))}${p.is_admin ? ' · admin' : ''}</span><div class="muted" style="font-size:.72rem;margin-top:4px">versão 25</div></div>
     </aside>
     <div>
       <header class="topbar"><button class="iconbtn" id="menuBtn" aria-label="Abrir menu">${icon('menu')}</button>
@@ -804,6 +804,7 @@ async function vistaCaso(v, id) {
         ${(meu && c.estado === 'novo') || isAdmin() ? '<button class="btn secondary small" id="apagar">Apagar</button>' : ''}</div>` : ''}
     </div>
     ${cartaoCodigo(c, meu, ped)}
+    ${cartaoEliminacao(c, meu, ped)}
     ${cartaoAvaliacao(c, meu, aval)}
     <div class="cols">
       <div>
@@ -1230,34 +1231,60 @@ async function adminEmails(a) {
 }
 
 async function adminEstatisticas(a) {
-  const [{ data, error }, { data: avs }, { data: encs }] = await Promise.all([
+  const [{ data: vivos, error }, { data: avs }, { data: encsV }, { data: arq }] = await Promise.all([
     sb.from('casos').select('id, codigo, idade_valor, idade_unidade, sexo, estado, prioridade, desfecho, subespecialidade, created_at, primeira_resposta_em, fechado_em, unidades(nome, tipo, aces(nome))').order('created_at'),
     sb.from('avaliacoes').select('caso_id, utilidade, mudou_conduta, evitou_ref'),
     sb.from('encaminhamentos').select('caso_id, area, created_at, respondido_em'),
+    sb.from('estatisticas_casos').select('*').order('mes'),
   ]);
   if (error) throw error;
-  const avMap = Object.fromEntries((avs || []).map(x => [x.caso_id, x]));
-  const avaliados = data.filter(c => avMap[c.id]).map(c => avMap[c.id]);
-  const pct = (n, d) => d ? Math.round(100 * n / d) + '%' : '—';
-  const refDecid = avaliados.filter(x => x.evitou_ref !== 'na');
   const H = (x, y) => (new Date(y) - new Date(x)) / 3600000;
+  const avMap = Object.fromEntries((avs || []).map(x => [x.caso_id, x]));
+  // registos normalizados: casos ainda na base + arquivo anónimo dos casos fechados já eliminados
+  const regs = [
+    ...vivos.map(c => ({
+      vivo: true, c, codigo: c.codigo, mes: c.created_at.slice(0, 7), aces: c.unidades?.aces?.nome, unidade: unidadeTxt(c.unidades), tipo: c.unidades?.tipo,
+      prioridade: c.prioridade, idade_valor: c.idade_valor, idade_unidade: c.idade_unidade, sexo: c.sexo, estado: c.estado,
+      subespecialidade: c.subespecialidade, desfecho: c.desfecho,
+      h1: c.primeira_resposta_em ? H(c.created_at, c.primeira_resposta_em) : null,
+      dFecho: c.fechado_em ? H(c.created_at, c.fechado_em) / 24 : null,
+      aval: avMap[c.id] || null,
+      encs: (encsV || []).filter(e => e.caso_id === c.id).map(e => ({ area: e.area, h: e.respondido_em ? H(e.created_at, e.respondido_em) : null })),
+      atrasado: prazoCaso(c).atrasado,
+    })),
+    ...(arq || []).map(x => ({
+      vivo: false, codigo: '', mes: x.mes.slice(0, 7), aces: x.aces, unidade: x.unidade_tipo && x.unidade ? `${x.unidade_tipo} ${x.unidade}` : x.unidade, tipo: x.unidade_tipo,
+      prioridade: x.prioridade, idade_valor: x.idade_valor, idade_unidade: x.idade_unidade, sexo: x.sexo, estado: 'fechado',
+      subespecialidade: x.subespecialidade, desfecho: x.desfecho,
+      h1: x.horas_1a_resposta == null ? null : Number(x.horas_1a_resposta), dFecho: x.dias_ate_fecho == null ? null : Number(x.dias_ate_fecho),
+      aval: x.utilidade ? { utilidade: x.utilidade, mudou_conduta: x.mudou_conduta, evitou_ref: x.evitou_ref } : null,
+      encs: (x.encaminhamentos || []).map(e => ({ area: e.area, h: e.horas_resposta == null ? null : Number(e.horas_resposta) })),
+      atrasado: false,
+    })),
+  ].sort((x, y) => x.mes.localeCompare(y.mes));
+
   const conta = (arr, f) => arr.reduce((m, x) => { const k = f(x) || '—'; m[k] = (m[k] || 0) + 1; return m; }, {});
   const tabela = (titulo, obj, map = {}, ordenar = true) => `<section class="card"><h2>${titulo}</h2><table class="table"><tbody>${(ordenar ? Object.entries(obj).sort((x, y) => y[1] - x[1]) : Object.entries(obj)).map(([k, n]) => `<tr><td>${esc(map[k] || k)}</td><td style="text-align:right"><b>${n}</b></td></tr>`).join('') || '<tr><td class="muted">Sem dados.</td></tr>'}</tbody></table></section>`;
-  const respondidos = data.filter(c => c.primeira_resposta_em);
-  const tResp = respondidos.map(c => H(c.created_at, c.primeira_resposta_em));
-  const noPrazo = respondidos.filter(c => H(c.created_at, c.primeira_resposta_em) <= PRAZO_H[c.prioridade]).length;
-  const fechados = data.filter(c => c.estado === 'fechado');
-  const comDesf = data.filter(c => c.desfecho);
-  const evitadas = comDesf.filter(c => c.desfecho === 'nao_referenciar' || c.desfecho === 'seguimento_mgf').length;
-  const atrasados = data.filter(c => prazoCaso(c).atrasado).length;
-  const porPrio = Object.keys(PRIORIDADES).map(k => { const r = respondidos.filter(c => c.prioridade === k); return `<tr><td>${PRIORIDADES[k]} <span class="muted small">(prazo ${PRAZO_TXT[k]})</span></td><td style="text-align:right">${fmtHoras(mediana(r.map(c => H(c.created_at, c.primeira_resposta_em))))}</td><td style="text-align:right">${r.length ? Math.round(100 * r.filter(c => H(c.created_at, c.primeira_resposta_em) <= PRAZO_H[k]).length / r.length) + '%' : '—'}</td></tr>`; }).join('');
+  const pct = (n, d) => d ? Math.round(100 * n / d) + '%' : '—';
+  const respondidos = regs.filter(r => r.h1 != null);
+  const noPrazo = respondidos.filter(r => r.h1 <= PRAZO_H[r.prioridade]).length;
+  const comDesf = regs.filter(r => r.desfecho);
+  const evitadas = comDesf.filter(r => r.desfecho === 'nao_referenciar' || r.desfecho === 'seguimento_mgf').length;
+  const atrasados = regs.filter(r => r.atrasado).length;
+  const avaliados = regs.filter(r => r.aval).map(r => r.aval);
+  const refDecid = avaliados.filter(x => x.evitou_ref !== 'na');
+  const encs = regs.flatMap(r => r.encs);
+  const casosEnc = regs.filter(r => r.encs.length).length;
+  const nArq = (arq || []).length;
+  const porPrio = Object.keys(PRIORIDADES).map(k => { const r = respondidos.filter(x => x.prioridade === k); return `<tr><td>${PRIORIDADES[k]} <span class="muted small">(prazo ${PRAZO_TXT[k]})</span></td><td style="text-align:right">${fmtHoras(mediana(r.map(x => x.h1)))}</td><td style="text-align:right">${pct(r.filter(x => x.h1 <= PRAZO_H[k]).length, r.length)}</td></tr>`; }).join('');
   a.innerHTML = `<div class="stats">
-      <div class="stat"><b>${data.length}</b><span>Casos submetidos</span></div>
-      <div class="stat"><b>${fmtHoras(mediana(tResp))}</b><span>Mediana até 1.ª resposta</span></div>
-      <div class="stat"><b>${respondidos.length ? Math.round(100 * noPrazo / respondidos.length) + '%' : '—'}</b><span>Respondidos dentro do prazo</span></div>
+      <div class="stat"><b>${regs.length}</b><span>Casos submetidos</span></div>
+      <div class="stat"><b>${fmtHoras(mediana(respondidos.map(r => r.h1)))}</b><span>Mediana até 1.ª resposta</span></div>
+      <div class="stat"><b>${pct(noPrazo, respondidos.length)}</b><span>Respondidos dentro do prazo</span></div>
       <div class="stat"><b style="color:${atrasados ? 'var(--urg)' : 'inherit'}">${atrasados}</b><span>Fora do prazo agora</span></div>
-      <div class="stat"><b>${comDesf.length ? Math.round(100 * evitadas / comDesf.length) + '%' : '—'}</b><span>Resolvidos sem referenciação</span></div>
-      <div class="stat"><b>${fmtHoras(mediana(fechados.filter(c => c.fechado_em).map(c => H(c.created_at, c.fechado_em))))}</b><span>Mediana até fecho</span></div></div>
+      <div class="stat"><b>${pct(evitadas, comDesf.length)}</b><span>Resolvidos sem referenciação</span></div>
+      <div class="stat"><b>${fmtHoras(mediana(regs.filter(r => r.dFecho != null).map(r => r.dFecho * 24)))}</b><span>Mediana até fecho</span></div></div>
+    <p class="small muted">${nArq ? `Inclui ${nArq} caso(s) fechado(s) já eliminado(s), contados a partir do registo estatístico anónimo.` : ''} Os casos fechados são eliminados 15 dias após o fecho; os indicadores mantêm-se.</p>
     <section class="card"><h2>Avaliação pelos MGF</h2>
       <div class="stats" style="margin:0">
         <div class="stat"><b>${pct(avaliados.length, respondidos.length)}</b><span>Respostas avaliadas (${avaliados.length}/${respondidos.length})</span></div>
@@ -1267,40 +1294,37 @@ async function adminEstatisticas(a) {
       <p class="small muted" style="margin:10px 0 0">* Entre os casos em que o MGF tencionava referenciar (exclui "não tencionava referenciar").</p></section>
     <section class="card"><h2>Encaminhamentos para subespecialidade</h2>
       <div class="stats" style="margin:0">
-        <div class="stat"><b>${pct(new Set((encs || []).map(e => e.caso_id)).size, data.length)}</b><span>Casos encaminhados (${new Set((encs || []).map(e => e.caso_id)).size})</span></div>
-        <div class="stat"><b>${fmtHoras(mediana((encs || []).filter(e => e.respondido_em).map(e => H(e.created_at, e.respondido_em))))}</b><span>Mediana até resposta do subespecialista</span></div></div>
+        <div class="stat"><b>${pct(casosEnc, regs.length)}</b><span>Casos encaminhados (${casosEnc})</span></div>
+        <div class="stat"><b>${fmtHoras(mediana(encs.filter(e => e.h != null).map(e => e.h)))}</b><span>Mediana até resposta do subespecialista</span></div></div>
       <table class="table" style="margin-top:10px"><thead><tr><th>Subespecialidade</th><th style="text-align:right">Pedidos</th><th style="text-align:right">Respondidos</th><th style="text-align:right">Mediana</th></tr></thead><tbody>${
-        Object.entries(conta(encs || [], e => e.area)).sort((x, y) => y[1] - x[1]).map(([k, n]) => { const r = (encs || []).filter(e => e.area === k && e.respondido_em);
-          return `<tr><td>${esc(k)}</td><td style="text-align:right">${n}</td><td style="text-align:right">${r.length}</td><td style="text-align:right">${fmtHoras(mediana(r.map(e => H(e.created_at, e.respondido_em))))}</td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">Sem encaminhamentos.</td></tr>'}</tbody></table></section>
+        Object.entries(conta(encs, e => e.area)).sort((x, y) => y[1] - x[1]).map(([k, n]) => { const r = encs.filter(e => e.area === k && e.h != null);
+          return `<tr><td>${esc(k)}</td><td style="text-align:right">${n}</td><td style="text-align:right">${r.length}</td><td style="text-align:right">${fmtHoras(mediana(r.map(e => e.h)))}</td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">Sem encaminhamentos.</td></tr>'}</tbody></table></section>
     <section class="card"><h2>Exportar para Excel</h2>
-      <p class="small muted">Ficheiro CSV <b>anónimo</b>, sem texto livre: código, datas, unidade, prioridade, idade, sexo, estado, subespecialidade, desfecho e tempos de resposta e avaliação do MGF. Abre diretamente no Excel.</p>
-      <button class="btn" id="expCsv">Exportar ${data.length} caso(s)</button></section>
+      <p class="small muted">Ficheiro CSV <b>anónimo</b>, sem texto livre: código (só casos ainda ativos), mês, unidade, prioridade, idade, sexo, estado, subespecialidade, desfecho, tempos de resposta e avaliação do MGF. Abre diretamente no Excel.</p>
+      <button class="btn" id="expCsv">Exportar ${regs.length} caso(s)</button></section>
     <section class="card"><h2>Tempo até 1.ª resposta por prioridade</h2><table class="table"><thead><tr><th></th><th style="text-align:right">Mediana</th><th style="text-align:right">No prazo</th></tr></thead><tbody>${porPrio}</tbody></table></section>
     <div class="grid2">
-      ${tabela('Por mês de submissão', conta(data, c => c.created_at.slice(0, 7)), {}, false)}
-      ${tabela('Por desfecho', conta(comDesf, c => c.desfecho), DESFECHOS)}
-      ${tabela('Por estado', conta(data, c => c.estado), ESTADOS)}
-      ${tabela('Por ACES', conta(data, c => c.unidades?.aces?.nome))}
-      ${tabela('Por unidade', conta(data, c => unidadeTxt(c.unidades)))}
-      ${tabela('Por prioridade', conta(data, c => c.prioridade), PRIORIDADES)}
+      ${tabela('Por mês de submissão', conta(regs, r => r.mes), {}, false)}
+      ${tabela('Por desfecho', conta(comDesf, r => r.desfecho), DESFECHOS)}
+      ${tabela('Por estado', conta(regs, r => r.vivo ? r.estado : 'fechado'), ESTADOS)}
+      ${tabela('Por ACES', conta(regs, r => r.aces))}
+      ${tabela('Por unidade', conta(regs, r => r.unidade))}
+      ${tabela('Por prioridade', conta(regs, r => r.prioridade), PRIORIDADES)}
     </div>`;
   const num = (x) => x == null ? '' : x.toFixed(1).replace('.', ',');
   const dataPT = (d) => d ? new Date(d).toLocaleString('pt-PT', { timeZone: 'Europe/Lisbon' }) : '';
-  $('#expCsv').onclick = () => exportarCSV(data.map(c => {
-    const h1 = c.primeira_resposta_em ? H(c.created_at, c.primeira_resposta_em) : null;
-    return {
-      codigo: c.codigo, data_submissao: dataPT(c.created_at), mes: c.created_at.slice(0, 7),
-      aces: c.unidades?.aces?.nome || '', unidade: unidadeTxt(c.unidades), tipo_unidade: c.unidades?.tipo || '',
-      prioridade: PRIORIDADES[c.prioridade], idade: c.idade_valor, idade_unidade: c.idade_unidade, sexo: c.sexo,
-      estado: ESTADOS[c.estado], subespecialidade: c.subespecialidade || '', desfecho: c.desfecho ? DESFECHOS[c.desfecho] : '',
-      data_1a_resposta: dataPT(c.primeira_resposta_em), horas_ate_1a_resposta: num(h1),
-      prazo_horas: PRAZO_H[c.prioridade], dentro_do_prazo: h1 == null ? (prazoCaso(c).atrasado ? 'não (pendente)' : 'pendente') : h1 <= PRAZO_H[c.prioridade] ? 'sim' : 'não',
-      data_fecho: dataPT(c.fechado_em), dias_ate_fecho: c.fechado_em ? num(H(c.created_at, c.fechado_em) / 24) : '',
-      encaminhado_para: (encs || []).filter(e => e.caso_id === c.id).map(e => e.area).join(', '),
-      mgf_utilidade: avMap[c.id]?.utilidade ?? '', mgf_mudou_conduta: avMap[c.id] ? (avMap[c.id].mudou_conduta ? 'sim' : 'não') : '',
-      mgf_evitou_referenciacao: avMap[c.id] ? { sim: 'sim', nao: 'não', na: 'não tencionava' }[avMap[c.id].evitou_ref] : '',
-    };
-  }), `PedLink-casos-${new Date().toISOString().slice(0, 10)}.csv`);
+  $('#expCsv').onclick = () => exportarCSV(regs.map(r => ({
+    codigo: r.codigo || '(eliminado)', mes: r.mes, data_submissao: r.vivo ? dataPT(r.c.created_at) : '',
+    aces: r.aces || '', unidade: r.unidade || '', tipo_unidade: r.tipo || '',
+    prioridade: PRIORIDADES[r.prioridade] || r.prioridade || '', idade: r.idade_valor ?? '', idade_unidade: r.idade_unidade || '', sexo: r.sexo || '',
+    estado: ESTADOS[r.estado] || r.estado, subespecialidade: r.subespecialidade || '', desfecho: r.desfecho ? DESFECHOS[r.desfecho] || r.desfecho : '',
+    horas_ate_1a_resposta: num(r.h1), prazo_horas: PRAZO_H[r.prioridade] ?? '',
+    dentro_do_prazo: r.h1 == null ? (r.atrasado ? 'não (pendente)' : 'pendente') : r.h1 <= PRAZO_H[r.prioridade] ? 'sim' : 'não',
+    dias_ate_fecho: num(r.dFecho),
+    encaminhado_para: r.encs.map(e => e.area).join(', '),
+    mgf_utilidade: r.aval?.utilidade ?? '', mgf_mudou_conduta: r.aval ? (r.aval.mudou_conduta ? 'sim' : 'não') : '',
+    mgf_evitou_referenciacao: r.aval ? { sim: 'sim', nao: 'não', na: 'não tencionava' }[r.aval.evitou_ref] : '',
+  })), `PedLink-casos-${new Date().toISOString().slice(0, 10)}.csv`);
 }
 
 
@@ -1496,6 +1520,7 @@ Médico de família (MGF)
 3. Acompanhe a resposta na app (recebe notificação). Use a Conversa para esclarecer dúvidas, sempre sem identificar o doente.
 4. Se a Pediatria indicar "Referenciar": faça a referenciação formal pelo circuito habitual (CTH) e escreva o código PedLink no texto do pedido (há um botão para copiar).
 5. Se o pediatra pedir a identificação antes disso, envie o nº de utente por email institucional (@…min-saude.pt), indicando o código. Nunca na app.
+6. Depois de fechado, o caso fica disponível 15 dias e é eliminado automaticamente (recebe um aviso 3 dias antes). Registe a resposta no processo clínico do doente: há um botão "Copiar resposta para o processo". Avalie a resposta antes da eliminação.
 
 Pediatria hospitalar
 1. A Pediatria geral recebe os casos novos (notificação no telemóvel): use "Atribuir a mim" e responda dentro do prazo: urgente 48 horas, prioritário 7 dias, normal 30 dias.
@@ -1507,7 +1532,8 @@ Pediatria hospitalar
 Regras essenciais
 • Nunca escreva nome, nº de utente, NIF, nº de processo, data de nascimento completa, morada, escola ou contactos: nem nos campos, nem nas mensagens, nem no ditado, nem nas imagens.
 • Situações emergentes seguem para o Serviço de Urgência, não para a app.
-• O PedLink não substitui o registo no processo clínico nem a referenciação formal.`;
+• O PedLink não substitui o registo no processo clínico nem a referenciação formal.
+• Os casos fechados são eliminados 15 dias após o fecho; para os indicadores fica apenas um registo estatístico anónimo.`;
 
 async function vistaInstrucoes(v) {
   const { data } = await sb.from('conteudos').select('titulo, corpo').eq('chave', 'instrucoes').maybeSingle();
@@ -1590,6 +1616,25 @@ function ligarEncaminhamentos(v, c, pediatras) {
     if (error) return toast(erroMsg(error), true);
     toast('Encaminhamento cancelado.'); route();
   });
+}
+
+// ---------------------------------------------------------------------------
+// Eliminação automática 15 dias após o fecho: lembrar de registar a resposta no processo
+// ---------------------------------------------------------------------------
+const DIAS_ELIMINACAO = 15;
+function textoRespostaProcesso(c) {
+  const partes = [`Discussão PedLink ${c.codigo} com a Pediatria hospitalar${c.pediatra?.nome ? ` (${c.pediatra.nome})` : ''}.`];
+  if (c.resposta) partes.push(`Resposta: ${c.resposta}`);
+  if (c.desfecho) partes.push(`Desfecho: ${DESFECHOS[c.desfecho]}${c.desfecho_nota ? ` (${c.desfecho_nota})` : ''}.`);
+  return partes.join('\n');
+}
+function cartaoEliminacao(c, meu, ped) {
+  if (c.estado !== 'fechado' || !c.fechado_em || !(meu || ped)) return '';
+  const quando = new Date(new Date(c.fechado_em).getTime() + DIAS_ELIMINACAO * 86400000);
+  const dias = Math.max(0, Math.ceil((quando - Date.now()) / 86400000));
+  return `<div class="alert ${dias <= 3 ? 'err' : 'warn'} small"><b>Caso fechado: será eliminado automaticamente a ${fmtData(quando)}</b> (${dias === 0 ? 'hoje' : `dentro de ${dias} dia${dias === 1 ? '' : 's'}`}), com mensagens e imagens.
+    ${meu ? 'Registe a resposta da Pediatria no <b>processo clínico do doente</b> antes disso.' : 'O médico de família foi lembrado de registar a resposta no processo clínico.'}
+    ${c.resposta || c.desfecho ? `<div style="margin-top:8px"><button class="btn secondary small" data-copiar="${esc(textoRespostaProcesso(c))}">${icon('copiar')} Copiar resposta para o processo</button></div>` : ''}</div>`;
 }
 
 // ---------------------------------------------------------------------------
