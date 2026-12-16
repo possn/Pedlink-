@@ -1,7 +1,8 @@
 name: Diagnóstico de autenticação (SMTP)
 
-# Mostra apenas se o SMTP próprio está configurado e as opções de confirmação de email.
-# Nunca imprime palavras-passe nem endereços (o repositório é público).
+# Mostra apenas se o SMTP próprio está configurado, as opções de confirmação de email e
+# as mensagens de erro recentes do envio de emails. Nunca imprime palavras-passe nem
+# endereços de email (o repositório é público).
 on:
   workflow_dispatch:
 
@@ -25,9 +26,26 @@ jobs:
           print('smtp_user preenchido:', tem('smtp_user'), '| gmail:', str(c.get('smtp_user') or '').endswith('@gmail.com'))
           print('smtp_pass preenchido:', tem('smtp_pass'))
           print('remetente (admin_email) preenchido:', tem('smtp_admin_email'))
+          print('remetente igual ao utilizador SMTP:', (c.get('smtp_admin_email') or '').lower() == (c.get('smtp_user') or '').lower())
           print('nome do remetente:', c.get('smtp_sender_name'))
           print('limite emails/hora:', c.get('rate_limit_email_sent'))
           print('confirmação de email desligada (autoconfirm):', c.get('mailer_autoconfirm'))
           print('tamanho do código OTP:', c.get('mailer_otp_length'), '| validade (s):', c.get('mailer_otp_exp'))
           print('site_url correto:', c.get('site_url') == 'https://possn.github.io/Pedlink-/')
+          PY
+      - name: Erros recentes de envio de email
+        run: |
+          set -uo pipefail
+          INI=$(date -u -d '-3 hours' +%Y-%m-%dT%H:%M:%SZ); FIM=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          SQL="select timestamp, metadata.level, metadata.msg, metadata.error from auth_logs cross join unnest(metadata) as metadata where metadata.level in ('error','warning') order by timestamp desc limit 30"
+          curl -s -G -H "Authorization: Bearer $TOKEN" "https://api.supabase.com/v1/projects/$PROJ/analytics/endpoints/logs.all" \
+            --data-urlencode "sql=$SQL" --data-urlencode "iso_timestamp_start=$INI" --data-urlencode "iso_timestamp_end=$FIM" > logs.json
+          python3 - <<'PY'
+          import json, re
+          try: d = json.load(open('logs.json'))
+          except Exception as e: print('sem registos:', e); raise SystemExit
+          if d.get('error'): print('erro da API de registos:', str(d.get('error'))[:300])
+          tira = lambda t: re.sub(r'[\w.+-]+@[\w-]+(\.[\w-]+)+', '<email>', str(t or ''))
+          for r in d.get('result') or []:
+              print(r.get('timestamp'), r.get('level'), '|', tira(r.get('msg'))[:200], '|', tira(r.get('error'))[:300])
           PY
