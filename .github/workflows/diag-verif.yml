@@ -1,0 +1,16 @@
+name: Diagnóstico verificação
+on: workflow_dispatch
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Contagens (sem dados pessoais)
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          sudo apt-get install -y -qq postgresql-client >/dev/null 2>&1 || true
+          psql "$DB_URL" -At -c "select 'casos', count(*) from public.casos"
+          psql "$DB_URL" -At -c "select 'perfis', count(*), count(verificado_em), count(*) filter (where is_admin), count(verificado_em) filter (where is_admin) from public.perfis"
+          psql "$DB_URL" -At -c "select 'ultima verificacao (min atras)', round(extract(epoch from now()-max(verificado_em))/60) from public.perfis"
+          psql "$DB_URL" -At -c "select 'logins ultima hora', count(*) from auth.users where last_sign_in_at > now() - interval '1 hour'"
+          psql "$DB_URL" -At -c "select 'otp metodos ultima hora', m.authentication_method, count(*) from auth.mfa_amr_claims m where m.created_at > now() - interval '1 hour' group by 2" || true
