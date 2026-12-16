@@ -1,0 +1,48 @@
+name: Configurar autenticação (código por email)
+
+# Liga a confirmação de email com código de 6 dígitos e põe os emails em português.
+# Corre manualmente. Não imprime segredos nem endereços.
+on:
+  workflow_dispatch:
+
+jobs:
+  config:
+    runs-on: ubuntu-latest
+    env:
+      PROJ: zkbnhyzxuymcowfepsdz
+      TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - name: Atualizar configuração
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          estilo = 'font-family:Arial,sans-serif;max-width:480px;margin:auto;color:#1b2a2f'
+          cod = '<p style="font-size:30px;font-weight:bold;letter-spacing:6px;background:#eef6f6;padding:14px;text-align:center;border-radius:10px">{{ .Token }}</p>'
+          rodape = '<p style="color:#667;font-size:12px">Se não pediu este código, ignore este email. O código expira em 15 minutos. PedLink · Pediatria em rede com os Cuidados de Saúde Primários.</p>'
+          cfg = {
+            'mailer_autoconfirm': False,
+            'mailer_otp_length': 6,
+            'mailer_otp_exp': 900,
+            'rate_limit_email_sent': 100,
+            'smtp_sender_name': 'PedLink',
+            'mailer_subjects_confirmation': 'PedLink: código para confirmar a sua conta',
+            'mailer_templates_confirmation_content': f'<div style="{estilo}"><h2>Confirme o seu email</h2><p>Introduza este código na app PedLink para confirmar a sua conta:</p>{cod}<p>Depois de confirmado, o acesso fica ativo quando um administrador aprovar a conta.</p>{rodape}</div>',
+            'mailer_subjects_magic_link': 'PedLink: código de acesso',
+            'mailer_templates_magic_link_content': f'<div style="{estilo}"><h2>Código de acesso</h2><p>Por segurança, a app PedLink pede de 30 em 30 dias um código enviado para o seu email institucional. Introduza:</p>{cod}{rodape}</div>',
+            'mailer_subjects_recovery': 'PedLink: definir nova palavra-passe',
+            'mailer_templates_recovery_content': f'<div style="{estilo}"><h2>Nova palavra-passe</h2><p>Recebemos um pedido para definir uma nova palavra-passe no PedLink.</p><p><a href="{{{{ .ConfirmationURL }}}}" style="display:inline-block;background:#0b6b73;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none">Definir nova palavra-passe</a></p>{rodape}</div>',
+          }
+          json.dump(cfg, open('cfg.json', 'w'))
+          PY
+          code=$(curl -s -o resp.json -w '%{http_code}' -X PATCH -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+            --data @cfg.json "https://api.supabase.com/v1/projects/$PROJ/config/auth")
+          echo "HTTP $code"
+          python3 - <<'PY'
+          import json
+          c = json.load(open('resp.json'))
+          if 'message' in c and len(c) <= 3: print('erro:', c.get('message')); raise SystemExit(1)
+          for k in ['mailer_autoconfirm','mailer_otp_length','mailer_otp_exp','rate_limit_email_sent','smtp_sender_name','mailer_subjects_confirmation','mailer_subjects_magic_link']:
+              print(k, '=', c.get(k))
+          print('modelo com código:', '{{ .Token }}' in (c.get('mailer_templates_magic_link_content') or ''))
+          PY

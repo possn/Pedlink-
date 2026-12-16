@@ -90,7 +90,10 @@ function erroMsg(e) {
   if (/Email not confirmed/i.test(m)) return 'Ainda não confirmou o email. Verifique a caixa de correio.';
   if (/User already registered/i.test(m)) return 'Já existe uma conta com este email.';
   if (/Password should be at least/i.test(m)) return 'A palavra-passe deve ter pelo menos 8 caracteres.';
-  if (/rate limit/i.test(m)) return 'Demasiadas tentativas. Aguarde alguns minutos.';
+  if (/rate limit|security purposes/i.test(m)) return 'Demasiadas tentativas. Aguarde um minuto e tente de novo.';
+  if (/Error sending/i.test(m)) return 'Não foi possível enviar o email. Tente daqui a alguns minutos.';
+  if (/Signups not allowed for otp|User not found/i.test(m)) return 'Não existe conta com este email.';
+  if (/Verificação por email não confirmada/i.test(m)) return 'O código não foi confirmado. Peça um novo código.';
   if (/row-level security/i.test(m)) return 'Sem permissão para esta ação.';
   if (/Database error saving new user/i.test(m)) return 'Registo permitido apenas com email institucional (@…min-saude.pt).';
   return m;
@@ -345,6 +348,10 @@ function ecraAuth(modo = 'entrar', aviso = '') {
       const email = $('#em').value.trim(), password = $('#pw').value;
       const { error } = await sb.auth.signInWithPassword({ email, password });
       btn.disabled = false;
+      if (error && /Email not confirmed/i.test(error.message || '')) {
+        await sb.auth.resend({ type: 'signup', email }).catch(() => {});
+        return ecraCodigo(email, 'signup', 'A sua conta ainda não foi confirmada. Enviámos um código para o seu email.');
+      }
       if (error) return toast(erroMsg(error), true);
       guardarLocal('pedlink-email', email);
       guardarCredencial(email, password);
@@ -399,7 +406,7 @@ function ecraAuth(modo = 'entrar', aviso = '') {
         });
         if (error) throw error;
         { const { data: sess } = await sb.auth.getSession(); if (sess?.session) { arrancar(); return; } }
-        ecraAuth('entrar', 'Conta criada. Se receber um email de confirmação, abra a ligação; depois entre aqui. O acesso fica ativo quando um administrador aprovar.');
+        ecraCodigo(email, 'signup', 'Conta criada. Enviámos um código de 6 dígitos para o seu email institucional: introduza-o para confirmar que o email é seu.');
       } catch (err) { toast(erroMsg(err), true); btn.disabled = false; }
     };
   }
@@ -424,10 +431,70 @@ function ecraNovaPassword() {
   $('#fn').onsubmit = async (e) => {
     e.preventDefault();
     const { error } = await sb.auth.updateUser({ password: $('#np').value });
+    await sb.rpc('marcar_verificado').then(() => {}, () => {});
     if (error) return toast(erroMsg(error), true);
     toast('Palavra-passe atualizada.');
     location.hash = '#/casos'; arrancar();
   };
+}
+
+// ---------------------------------------------------------------------------
+// Verificação por código enviado para o email (na inscrição e de 30 em 30 dias).
+// O servidor exige-a: sem verificação válida as regras de acesso não deixam ver casos.
+// ---------------------------------------------------------------------------
+const DIAS_VERIFICACAO = 30;
+function verificacaoValida(p) {
+  return !!p?.verificado_em && Date.now() - new Date(p.verificado_em).getTime() < (DIAS_VERIFICACAO * 86400000 - 60000);
+}
+async function enviarCodigo(email, tipo) {
+  const { error } = tipo === 'signup'
+    ? await sb.auth.resend({ type: 'signup', email })
+    : await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
+  if (error) throw error;
+  guardarLocal('pedlink-codigo-' + email, String(Date.now()));
+}
+async function pedirCodigoMensal() {
+  const email = st.perfil?.email || st.session?.user?.email;
+  const ultimo = Number(lerLocal('pedlink-codigo-' + email) || 0);
+  let aviso = st.perfil?.verificado_em
+    ? `Por segurança, de ${DIAS_VERIFICACAO} em ${DIAS_VERIFICACAO} dias confirmamos que é mesmo o(a) titular da conta. Enviámos um código de 6 dígitos para o seu email institucional.`
+    : 'Para proteger os casos, confirmamos o acesso com um código enviado para o seu email institucional. Enviámos agora um código de 6 dígitos.';
+  if (Date.now() - ultimo > 5 * 60000) {
+    try { await enviarCodigo(email, 'email'); }
+    catch (e) { aviso = 'Não foi possível enviar o código agora (' + erroMsg(e) + '). Toque em "Enviar novo código" daqui a um minuto.'; }
+  } else aviso = 'Já lhe enviámos um código há poucos minutos: veja o email (e a pasta de Spam).';
+  ecraCodigo(email, 'email', aviso);
+}
+function ecraCodigo(email, tipo, aviso) {
+  app.innerHTML = `<div class="auth"><div class="card"><div class="logo"><img src="icons/logo.svg" alt=""><b>PedLink</b></div>
+    <h2>Código de verificação</h2>
+    <div class="alert info small">${esc(aviso)}<br><span class="muted">Enviado para <b>${esc(email)}</b>. Pode demorar 1 a 2 minutos; veja também o Spam.</span></div>
+    <form id="fcod">
+      <div class="field"><label for="cod">Código</label>
+        <input id="cod" name="one-time-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,8}" maxlength="8" required placeholder="000000" style="font-size:1.6rem;letter-spacing:.3em;text-align:center"></div>
+      <button class="btn" style="width:100%">Confirmar</button>
+    </form>
+    <div class="actions" style="margin-top:12px"><button class="btn secondary small" id="codRe">Enviar novo código</button><button class="btn secondary small" id="codSair">Sair</button></div>
+  </div></div>`;
+  $('#cod').focus();
+  $('#fcod').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = e.submitter; btn.disabled = true;
+    const token = $('#cod').value.replace(/\D/g, '');
+    const { error } = await sb.auth.verifyOtp({ email, token, type: tipo === 'signup' ? 'signup' : 'email' });
+    if (error) { btn.disabled = false; return toast(/expired|invalid/i.test(error.message || '') ? 'Código errado ou expirado. Confirme ou peça um novo.' : erroMsg(error), true); }
+    const { error: e2 } = await sb.rpc('marcar_verificado');
+    if (e2) { btn.disabled = false; return toast(erroMsg(e2), true); }
+    toast('Email confirmado.');
+    arrancar();
+  };
+  $('#codRe').onclick = async (e) => {
+    e.target.disabled = true;
+    try { await enviarCodigo(email, tipo); toast('Novo código enviado.'); }
+    catch (err) { toast(erroMsg(err), true); }
+    setTimeout(() => { e.target.disabled = false; }, 60000);
+  };
+  $('#codSair').onclick = () => sair();
 }
 
 function ecraPendente() {
@@ -507,7 +574,7 @@ function shell() {
         <a href="#/perfil" data-r="perfil">${icon('perfil')} O meu perfil</a>
         <a href="#" id="sairNav">${icon('sair')} Sair</a>
       </nav>
-      <div class="who"><b>${esc(p.nome)}</b><br><span class="muted">${isPed() ? 'Pediatria' + (p.servico ? ' · ' + esc(p.servico) : '') : esc(unidadeTxt(p.unidades))}${p.is_admin ? ' · admin' : ''}</span><div class="muted" style="font-size:.72rem;margin-top:4px">versão 27</div></div>
+      <div class="who"><b>${esc(p.nome)}</b><br><span class="muted">${isPed() ? 'Pediatria' + (p.servico ? ' · ' + esc(p.servico) : '') : esc(unidadeTxt(p.unidades))}${p.is_admin ? ' · admin' : ''}</span><div class="muted" style="font-size:.72rem;margin-top:4px">versão 28</div></div>
     </aside>
     <div>
       <header class="topbar"><button class="iconbtn" id="menuBtn" aria-label="Abrir menu">${icon('menu')}</button>
@@ -1538,6 +1605,9 @@ Pediatria hospitalar
 4. Registe o desfecho. Se "Referenciar à consulta hospitalar", o pedido formal chega via CTH com o código PedLink no texto: associe-o ao caso pelo código.
 5. Se precisar de identificar o doente antes (ex.: consultar o processo hospitalar), peça na Conversa "envie-me a identificação do PL-…"; o MGF responde por email institucional.
 
+Acesso
+• Ao criar conta confirma o email institucional com um código de 6 dígitos; depois, de 30 em 30 dias, a app volta a pedir um código enviado para o email.
+
 Regras essenciais
 • Nunca escreva nome, nº de utente, NIF, nº de processo, data de nascimento completa, morada, escola ou contactos: nem nos campos, nem nas mensagens, nem no ditado, nem nas imagens.
 • Situações emergentes seguem para o Serviço de Urgência, não para a app.
@@ -1729,6 +1799,7 @@ async function arrancar() {
   }
   st.perfilErro = null;
   try { await carregarPerfil(); } catch (e) { st.perfil = null; st.perfilErro = e?.message || String(e); console.error(e); }
+  if (st.perfil && !verificacaoValida(st.perfil)) return pedirCodigoMensal();
   if (!st.perfil || !st.perfil.aprovado || !st.perfil.ativo) return ecraPendente();
   if (!st.perfil.termos_aceites_em) return ecraTermos();
   shell();
@@ -1742,6 +1813,9 @@ sb.auth.onAuthStateChange((evt, session) => {
 });
 window.addEventListener('hashchange', () => { if (st.perfil && !location.hash.startsWith('#/nova-password')) route(); });
 setInterval(() => { if (document.visibilityState === 'visible') atualizarContador(); }, 60000);
+// a verificação expira com a app aberta: volta a pedir o código
+setInterval(() => { if (st.perfil && st.session && !verificacaoValida(st.perfil) && !$('#fcod')) arrancar(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && st.perfil && st.session && !verificacaoValida(st.perfil) && !$('#fcod')) arrancar(); });
 vigiarInatividade();
 
 arrancar();
