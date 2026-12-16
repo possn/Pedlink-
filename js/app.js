@@ -507,7 +507,7 @@ function shell() {
         <a href="#/perfil" data-r="perfil">${icon('perfil')} O meu perfil</a>
         <a href="#" id="sairNav">${icon('sair')} Sair</a>
       </nav>
-      <div class="who"><b>${esc(p.nome)}</b><br><span class="muted">${isPed() ? 'Pediatria' + (p.servico ? ' · ' + esc(p.servico) : '') : esc(unidadeTxt(p.unidades))}${p.is_admin ? ' · admin' : ''}</span><div class="muted" style="font-size:.72rem;margin-top:4px">versão 25</div></div>
+      <div class="who"><b>${esc(p.nome)}</b><br><span class="muted">${isPed() ? 'Pediatria' + (p.servico ? ' · ' + esc(p.servico) : '') : esc(unidadeTxt(p.unidades))}${p.is_admin ? ' · admin' : ''}</span><div class="muted" style="font-size:.72rem;margin-top:4px">versão 26</div></div>
     </aside>
     <div>
       <header class="topbar"><button class="iconbtn" id="menuBtn" aria-label="Abrir menu">${icon('menu')}</button>
@@ -829,7 +829,7 @@ async function vistaCaso(v, id) {
         <section class="card"><h2>Conversa</h2>
           <div class="thread">${(coms || []).map(m => `
             <div class="msg ${m.interno ? 'interno' : ''} ${m.autor_id === st.perfil.id ? 'mine' : ''}">
-              <div class="h"><b>${esc(m.autor?.nome || 'Colega')}</b><span>${m.autor?.papel === 'pediatra' ? (m.autor.pediatria_geral === false && subespTxt(m.autor) ? esc(subespTxt(m.autor)) : 'Pediatria') : 'MGF'}</span><span>${fmtDataHora(m.created_at)}</span>${m.interno ? '<span class="badge e-subespecialidade">Nota interna da pediatria</span>' : ''}</div>
+              <div class="h"><b>${esc(m.autor?.nome || 'Colega')}</b><span>${!m.autor ? 'conta eliminada' : m.autor.papel === 'pediatra' ? (m.autor.pediatria_geral === false && subespTxt(m.autor) ? esc(subespTxt(m.autor)) : 'Pediatria') : 'MGF'}</span><span>${fmtDataHora(m.created_at)}</span>${m.interno ? '<span class="badge e-subespecialidade">Nota interna da pediatria</span>' : ''}</div>
               <div class="t">${esc(m.texto)}</div></div>`).join('') || '<p class="muted">Ainda sem mensagens.</p>'}</div>
           <form id="fm">
             <div class="field"><div class="labelrow"><span></span>${botaoDitar('mTxt')}</div><textarea id="mTxt" rows="3" maxlength="4000" required placeholder="${pedAny ? 'Mensagem para o médico de família, ou nota interna' : 'Escreva uma mensagem ou acrescente informação'}"></textarea><div class="fielderr" id="mErr"></div></div>
@@ -1146,7 +1146,8 @@ async function adminUtilizadores(a) {
         ${p.pediatria_geral === false && !(p.subespecialidades || []).length ? '<div class="small" style="color:var(--urg)">Sem Pediatria geral nem subespecialidade: não recebe casos.</div>' : ''}</div>` : ''}
       ${!eu || !p.aprovado ? `<div class="actions">
         ${!p.aprovado ? `<button class="btn small" data-aprovar="${p.id}">Aprovar acesso</button>` : ''}
-        ${!eu ? `<button class="btn secondary small" data-ativo="${p.id}" data-v="${!p.ativo}">${p.ativo ? 'Desativar' : 'Reativar'}</button>` : ''}</div>` : ''}
+        ${!eu ? `<button class="btn secondary small" data-ativo="${p.id}" data-v="${!p.ativo}">${p.ativo ? 'Desativar' : 'Reativar'}</button>
+        <button class="btn secondary small perigo" data-elim="${p.id}" data-nome="${esc(p.nome)}">${icon('lixo')} Eliminar conta</button>` : ''}</div>` : ''}
     </article>`;
   };
   const ativos = data.filter(p => p.aprovado);
@@ -1157,6 +1158,14 @@ async function adminUtilizadores(a) {
   const upd = async (id, obj) => { const { error } = await sb.from('perfis').update(obj).eq('id', id); if (error) toast(erroMsg(error), true); else { toast('Atualizado.'); route(); } };
   $$('[data-aprovar]', a).forEach(b => b.onclick = () => upd(b.dataset.aprovar, { aprovado: true, ativo: true }));
   $$('[data-ativo]', a).forEach(b => b.onclick = () => upd(b.dataset.ativo, { ativo: b.dataset.v === 'true' }));
+  $$('[data-elim]', a).forEach(b => b.onclick = async () => {
+    if (!confirm(`Eliminar definitivamente a conta de ${b.dataset.nome}?\n\nA pessoa deixa de conseguir entrar e o perfil é apagado. As mensagens que escreveu ficam nos casos como "Colega". Não pode ser desfeito.`)) return;
+    b.disabled = true;
+    const { error } = await sb.rpc('eliminar_utilizador', { p_id: b.dataset.elim });
+    b.disabled = false;
+    if (error) return toast(erroMsg(error), true);
+    toast('Conta eliminada.'); route();
+  });
   $$('[data-papel]', a).forEach(s => s.onchange = () => upd(s.dataset.papel, { papel: s.value }));
   $$('[data-admin]', a).forEach(c => c.onchange = () => upd(c.dataset.admin, { is_admin: c.checked }));
   $$('[data-geral]', a).forEach(c => c.onchange = () => upd(c.dataset.geral, { pediatria_geral: c.checked }));
