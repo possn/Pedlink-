@@ -1,0 +1,33 @@
+name: Diagnóstico de autenticação (SMTP)
+
+# Mostra apenas se o SMTP próprio está configurado e as opções de confirmação de email.
+# Nunca imprime palavras-passe nem endereços (o repositório é público).
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    env:
+      PROJ: zkbnhyzxuymcowfepsdz
+      TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - name: Ler configuração
+        run: |
+          set -euo pipefail
+          curl -sf -H "Authorization: Bearer $TOKEN" "https://api.supabase.com/v1/projects/$PROJ/config/auth" > auth.json
+          python3 - <<'PY'
+          import json
+          c = json.load(open('auth.json'))
+          def tem(k): return bool(str(c.get(k) or '').strip())
+          print('smtp_host preenchido:', tem('smtp_host'), '| host:', c.get('smtp_host'))
+          print('smtp_port:', c.get('smtp_port'))
+          print('smtp_user preenchido:', tem('smtp_user'), '| gmail:', str(c.get('smtp_user') or '').endswith('@gmail.com'))
+          print('smtp_pass preenchido:', tem('smtp_pass'))
+          print('remetente (admin_email) preenchido:', tem('smtp_admin_email'))
+          print('nome do remetente:', c.get('smtp_sender_name'))
+          print('limite emails/hora:', c.get('rate_limit_email_sent'))
+          print('confirmação de email desligada (autoconfirm):', c.get('mailer_autoconfirm'))
+          print('tamanho do código OTP:', c.get('mailer_otp_length'), '| validade (s):', c.get('mailer_otp_exp'))
+          print('site_url correto:', c.get('site_url') == 'https://possn.github.io/Pedlink-/')
+          PY
