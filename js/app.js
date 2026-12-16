@@ -12,11 +12,11 @@ const ESTADOS = {
   reuniao_agendada: 'Reunião agendada',
   fechado: 'Fechado',
 };
-const PRIORIDADES = { urgente: 'Urgente', prioritario: 'Prioritário', normal: 'Normal' };
+const PRIORIDADES = { urgente: 'Muito prioritário', prioritario: 'Prioritário', normal: 'Normal' };
 const PRIO_ORDEM = { urgente: 0, prioritario: 1, normal: 2 };
 // Prazo da 1.ª resposta da pediatria (horas) — igual a private.prazo_horas() na base de dados
-const PRAZO_H = { urgente: 48, prioritario: 168, normal: 720 };
-const PRAZO_TXT = { urgente: '48 horas', prioritario: '7 dias', normal: '30 dias' };
+const PRAZO_H = { urgente: 720, prioritario: 1440, normal: 2880 };
+const PRAZO_TXT = { urgente: '30 dias', prioritario: '60 dias', normal: '120 dias' };
 function prazoCaso(c) {
   const limite = new Date(new Date(c.created_at).getTime() + PRAZO_H[c.prioridade] * 3600000);
   const pendente = !c.primeira_resposta_em && c.estado !== 'fechado';
@@ -507,7 +507,7 @@ function shell() {
         <a href="#/perfil" data-r="perfil">${icon('perfil')} O meu perfil</a>
         <a href="#" id="sairNav">${icon('sair')} Sair</a>
       </nav>
-      <div class="who"><b>${esc(p.nome)}</b><br><span class="muted">${isPed() ? 'Pediatria' + (p.servico ? ' · ' + esc(p.servico) : '') : esc(unidadeTxt(p.unidades))}${p.is_admin ? ' · admin' : ''}</span><div class="muted" style="font-size:.72rem;margin-top:4px">versão 26</div></div>
+      <div class="who"><b>${esc(p.nome)}</b><br><span class="muted">${isPed() ? 'Pediatria' + (p.servico ? ' · ' + esc(p.servico) : '') : esc(unidadeTxt(p.unidades))}${p.is_admin ? ' · admin' : ''}</span><div class="muted" style="font-size:.72rem;margin-top:4px">versão 27</div></div>
     </aside>
     <div>
       <header class="topbar"><button class="iconbtn" id="menuBtn" aria-label="Abrir menu">${icon('menu')}</button>
@@ -579,7 +579,7 @@ async function vistaCasos(v) {
   const stats = ped ? `
     <div class="stats">
       <div class="stat"><b>${abertos.filter(c => c.estado === 'novo').length}</b><span>Novos por analisar</span></div>
-      <div class="stat"><b style="color:var(--urg)">${abertos.filter(c => c.prioridade === 'urgente').length}</b><span>Urgentes em aberto</span></div>
+      <div class="stat"><b style="color:var(--urg)">${abertos.filter(c => c.prioridade === 'urgente').length}</b><span>Muito prioritários em aberto</span></div>
       <div class="stat"><b style="color:${abertos.some(c => prazoCaso(c).atrasado) ? 'var(--urg)' : 'inherit'}">${abertos.filter(c => prazoCaso(c).atrasado).length}</b><span>Fora do prazo</span></div>
       <div class="stat"><b>${casos.filter(c => c.reuniao_em && new Date(c.reuniao_em) > new Date()).length}</b><span>Reuniões agendadas</span></div>
     </div>` : `
@@ -1532,7 +1532,7 @@ Médico de família (MGF)
 6. Depois de fechado, o caso fica disponível 15 dias e é eliminado automaticamente (recebe um aviso 3 dias antes). Registe a resposta no processo clínico do doente: há um botão "Copiar resposta para o processo". Avalie a resposta antes da eliminação.
 
 Pediatria hospitalar
-1. A Pediatria geral recebe os casos novos (notificação no telemóvel): use "Atribuir a mim" e responda dentro do prazo: urgente 48 horas, prioritário 7 dias, normal 30 dias.
+1. A Pediatria geral recebe os casos novos (notificação no telemóvel): use "Atribuir a mim" e responda dentro do prazo: muito prioritário 30 dias, prioritário 60 dias, normal 120 dias.
 2. Se precisar de um subespecialista, use "Encaminhar para subespecialidade": escolha a área (e, se quiser, o colega) e escreva a pergunta. O subespecialista é notificado e passa a ser o responsável pelo caso: responde ao MGF e regista o desfecho. Sem colega escolhido, o primeiro subespecialista a responder fica responsável.
 3. Responda na app ou marque reunião (o convite de calendário leva apenas o código).
 4. Registe o desfecho. Se "Referenciar à consulta hospitalar", o pedido formal chega via CTH com o código PedLink no texto: associe-o ao caso pelo código.
