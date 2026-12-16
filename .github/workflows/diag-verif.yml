@@ -16,3 +16,5 @@ jobs:
           psql "$DB_URL" -At -c "select 'ultima verificacao (min atras)', round(extract(epoch from now()-max(verificado_em))/60) from public.perfis"
           psql "$DB_URL" -At -c "select 'logins ultima hora', count(*) from auth.users where last_sign_in_at > now() - interval '1 hour'"
           psql "$DB_URL" -At -c "select 'otp metodos ultima hora', m.authentication_method, count(*) from auth.mfa_amr_claims m where m.created_at > now() - interval '1 hour' group by 2" || true
+          psql "$DB_URL" -At -c "select 'audit', to_char(created_at,'HH24:MI:SS'), payload->>'action' from auth.audit_log_entries where created_at > now() - interval '40 minutes' order by created_at" || true
+          psql "$DB_URL" -At -c "select 'envios', to_char(recovery_sent_at,'HH24:MI'), to_char(confirmation_sent_at,'HH24:MI'), to_char(email_change_sent_at,'HH24:MI'), email_confirmed_at is not null from auth.users where greatest(recovery_sent_at, confirmation_sent_at) > now() - interval '2 hours'" || true
