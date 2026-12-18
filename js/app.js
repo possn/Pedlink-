@@ -459,10 +459,10 @@ async function pedirCodigoMensal() {
   let aviso = st.perfil?.verificado_em
     ? `Por segurança, de ${DIAS_VERIFICACAO} em ${DIAS_VERIFICACAO} dias confirmamos que é mesmo o(a) titular da conta. Enviámos um código de 6 dígitos para o seu email institucional.`
     : 'Para proteger os casos, confirmamos o acesso com um código enviado para o seu email institucional. Enviámos agora um código de 6 dígitos.';
-  if (Date.now() - ultimo > 5 * 60000) {
+  if (Date.now() - ultimo > 15 * 60000) {
     try { await enviarCodigo(email, 'email'); }
     catch (e) { aviso = 'Não foi possível enviar o código agora (' + erroMsg(e) + '). Toque em "Enviar novo código" daqui a um minuto.'; }
-  } else aviso = 'Já lhe enviámos um código há poucos minutos: veja o email (e a pasta de Spam).';
+  } else aviso = 'Já lhe enviámos um código há menos de 15 minutos: use o último email recebido (veja também o Spam).';
   ecraCodigo(email, 'email', aviso);
 }
 function ecraCodigo(email, tipo, aviso) {
@@ -574,7 +574,7 @@ function shell() {
         <a href="#/perfil" data-r="perfil">${icon('perfil')} O meu perfil</a>
         <a href="#" id="sairNav">${icon('sair')} Sair</a>
       </nav>
-      <div class="who"><b>${esc(p.nome)}</b><br><span class="muted">${isPed() ? 'Pediatria' + (p.servico ? ' · ' + esc(p.servico) : '') : esc(unidadeTxt(p.unidades))}${p.is_admin ? ' · admin' : ''}</span><div class="muted" style="font-size:.72rem;margin-top:4px">versão 28</div></div>
+      <div class="who"><b>${esc(p.nome)}</b><br><span class="muted">${isPed() ? 'Pediatria' + (p.servico ? ' · ' + esc(p.servico) : '') : esc(unidadeTxt(p.unidades))}${p.is_admin ? ' · admin' : ''}</span><div class="muted" style="font-size:.72rem;margin-top:4px">versão 29</div></div>
     </aside>
     <div>
       <header class="topbar"><button class="iconbtn" id="menuBtn" aria-label="Abrir menu">${icon('menu')}</button>
