@@ -42,10 +42,11 @@ Deno.serve(async (req) => {
       else console.error('push falhou', code);
     }
   }));
-  let email = false;
+  let email: boolean | string = correio ? false : 'sem SMTP_PASS';
   if (correio && PARA_EMAIL.test(String(n.texto))) {
     const { data: p } = await sb.from('perfis').select('email, papel, email_avisos, ativo').eq('id', n.user_id).maybeSingle();
-    if (p?.email && p.papel === 'pediatra' && p.email_avisos && p.ativo) {
+    if (!(p?.email && p.papel === 'pediatra' && p.email_avisos && p.ativo)) email = 'destinatário sem avisos por email';
+    else {
       const url = APP_URL + (n.link || '#/notificacoes');
       try {
         await correio.sendMail({
@@ -54,7 +55,7 @@ Deno.serve(async (req) => {
           html: `<p>${corpo.replace(/[<>&]/g, '')}.</p><p><a href="${url}">Abrir o caso no PedLink</a></p><p style="color:#666;font-size:12px">Por confidencialidade, a informação clínica só está disponível na app. Pode desligar estes emails em "O meu perfil".</p>`,
         });
         email = true;
-      } catch (e) { console.error('email falhou', (e as Error).message?.slice(0, 120)); }
+      } catch (e) { email = 'falhou: ' + String((e as Error).message || e).replace(/\S+@\S+/g, '[email]').slice(0, 100); console.error('email falhou', email); }
     }
   }
   return new Response(JSON.stringify({ enviados, email }), { headers: { 'Content-Type': 'application/json' } });
