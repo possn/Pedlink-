@@ -574,7 +574,7 @@ function shell() {
         <a href="#/perfil" data-r="perfil">${icon('perfil')} O meu perfil</a>
         <a href="#" id="sairNav">${icon('sair')} Sair</a>
       </nav>
-      <div class="who"><b>${esc(p.nome)}</b><br><span class="muted">${isPed() ? 'Pediatria' + (p.servico ? ' · ' + esc(p.servico) : '') : esc(unidadeTxt(p.unidades))}${p.is_admin ? ' · admin' : ''}</span><div class="muted" style="font-size:.72rem;margin-top:4px">versão 29</div></div>
+      <div class="who"><b>${esc(p.nome)}</b><br><span class="muted">${isPed() ? 'Pediatria' + (p.servico ? ' · ' + esc(p.servico) : '') : esc(unidadeTxt(p.unidades))}${p.is_admin ? ' · admin' : ''}</span><div class="muted" style="font-size:.72rem;margin-top:4px">versão 30</div></div>
     </aside>
     <div>
       <header class="topbar"><button class="iconbtn" id="menuBtn" aria-label="Abrir menu">${icon('menu')}</button>
@@ -931,7 +931,7 @@ async function vistaCaso(v, id) {
               <div class="field"><label for="gReu">Reunião presencial</label><input id="gReu" type="datetime-local" value="${toLocalInput(c.reuniao_em)}"></div>
               <div class="field"><label for="gLoc">Local / ligação</label><input id="gLoc" maxlength="300" value="${esc(c.reuniao_local)}" placeholder="Sala, USF ou link Teams"></div>
             </div>
-            <div class="field"><label for="gDes">Desfecho</label><select id="gDes"><option value="">— (em aberto)</option>${Object.entries(DESFECHOS).map(([k, t]) => `<option value="${k}" ${c.desfecho === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+            <div class="field"><label for="gDes">Desfecho</label><select id="gDes"><option value="">— (em aberto)</option>${Object.entries(DESFECHOS).filter(([k]) => k !== 'referenciar_urgencia' || c.desfecho === k).map(([k, t]) => `<option value="${k}" ${c.desfecho === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
               <div class="alert info small" id="gDesRef" hidden style="margin-top:8px">O MGF fará a referenciação formal via <b>CTH</b> indicando o código <b>${esc(c.codigo)}</b>. Associe o pedido a este caso pelo código.</div></div>
             <div class="field"><label for="gDesN">Nota do desfecho <span class="hint">(ex.: consulta de Cardiologia Pediátrica, prioridade)</span></label><input id="gDesN" maxlength="500" value="${esc(c.desfecho_nota)}"></div>
             <button class="btn">Guardar</button>
@@ -1520,7 +1520,15 @@ async function cartaoPush(el) {
     : ativo ? `<p class="small"><span class="badge p-normal">Ativas neste dispositivo</span> Recebe aqui os avisos de casos novos, mensagens, prazos ultrapassados${isAdmin() ? ' e pedidos de acesso' : ''}.</p>
       <div class="actions"><button class="btn secondary small" id="pushTeste">Enviar notificação de teste</button><button class="btn secondary small" id="pushOff">Desativar</button></div>`
     : `<p class="small">Receba no telemóvel os avisos de casos novos, mensagens, prazos ultrapassados${isAdmin() ? ' e pedidos de acesso' : ''}, mesmo com a app fechada.</p>
-      <button class="btn" id="pushOn">${icon('sino')} Ativar notificações</button>`}`;
+      <button class="btn" id="pushOn">${icon('sino')} Ativar notificações</button>`}
+    ${isPed() ? `<label class="small" style="display:flex;gap:8px;align-items:flex-start;margin-top:14px"><input type="checkbox" id="emailAvisos" ${st.perfil.email_avisos !== false ? 'checked' : ''} style="width:auto;margin-top:3px">
+      <span><b>Receber também por email</b> os casos novos, encaminhamentos e casos que lhe sejam atribuídos (sem informação clínica, só o código e a ligação).</span></label>` : ''}`;
+  $('#emailAvisos', el)?.addEventListener('change', async (e) => {
+    const v = e.target.checked;
+    const { error } = await sb.from('perfis').update({ email_avisos: v }).eq('id', st.perfil.id);
+    if (error) { e.target.checked = !v; return toast(erroMsg(error), true); }
+    st.perfil.email_avisos = v; toast(v ? 'Avisos por email ligados.' : 'Avisos por email desligados.');
+  });
   $('#pushOn', el)?.addEventListener('click', async (e) => {
     e.target.disabled = true;
     try { await ativarPush(); toast('Notificações ativadas neste dispositivo.'); } catch (err) { toast(erroMsg(err), true); }
