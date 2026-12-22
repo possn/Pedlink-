@@ -1,0 +1,19 @@
+name: Teste de aviso por email
+# Envia um aviso de teste ao administrador mais antigo (o responsável pelo projeto) e mostra
+# só a resposta da função (sem emails nem nomes).
+on: workflow_dispatch
+jobs:
+  teste:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enviar e verificar
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          DB_URL=$(printf '%s' "$DB_URL" | tr -d '[:space:]' | tr -d '[]')
+          DB_URL=$(DB_URL="$DB_URL" python3 -c 'import os, urllib.parse as u; url=os.environ["DB_URL"]; esq,sep,resto=url.partition("://"); cred,_,host=resto.rpartition("@"); user,_,pw=cred.partition(":"); print(f"{esq}{sep}{user}:{u.quote(u.unquote(pw),safe=chr(0)[:0])}@{host}")')
+          echo "::add-mask::$DB_URL"
+          psql "$DB_URL" -At -c "select 'destinatario pediatra com avisos', papel = 'pediatra' and email_avisos from public.perfis where is_admin order by created_at limit 1"
+          psql "$DB_URL" -At -c "insert into public.notificacoes (user_id, texto, link) select id, 'Caso PL-TESTE (normal) foi-lhe atribuído como pediatra responsável (teste de email)', '#/notificacoes' from public.perfis where is_admin order by created_at limit 1 returning 'inserida'"
+          sleep 25
+          psql "$DB_URL" -At -c "select 'resposta', status_code, left(coalesce(content, error_msg, ''), 120) from net._http_response where created > now() - interval '2 minutes' order by created desc limit 3" || true
