@@ -25,6 +25,8 @@ jobs:
           print('smtp_port:', c.get('smtp_port'))
           print('smtp_user preenchido:', tem('smtp_user'), '| gmail:', str(c.get('smtp_user') or '').endswith('@gmail.com'))
           print('smtp_pass preenchido:', tem('smtp_pass'))
+          import re
+          print('smtp_pass legivel (16 letras):', bool(re.fullmatch(r'[a-z]{16}', str(c.get('smtp_pass') or ''))), '| comprimento:', len(str(c.get('smtp_pass') or '')))
           print('remetente (admin_email) preenchido:', tem('smtp_admin_email'))
           print('remetente igual ao utilizador SMTP:', (c.get('smtp_admin_email') or '').lower() == (c.get('smtp_user') or '').lower())
           print('nome do remetente:', c.get('smtp_sender_name'))
